@@ -1,0 +1,186 @@
+{
+  "info": {
+    "_postman_id": "7f6b4b38-8f91-4d8e-b7b1-1234567890ab",
+    "name": "Blockchain Lab 4 - Siec wezlow i konsensus",
+    "description": "Kolekcja zadan do cwiczenia laboratoryjnego nr 4 (Technologie Blockchain) obslugujaca 3 uczciwe wezly (node1, node2, node3) oraz wezel zlosliwy (fake_node).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "node1", "value": "http://127.0.0.1:5000" },
+    { "key": "node2", "value": "http://127.0.0.1:5001" },
+    { "key": "node3", "value": "http://127.0.0.1:5002" },
+    { "key": "fake_node", "value": "http://127.0.0.1:5003" },
+    { "key": "api_key", "value": "tajny-klucz-lab3" },
+    { "key": "miner1", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Rejestracja wezlow",
+      "item": [
+        {
+          "name": "Register peers on node1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nodes\": [\"{{node2}}\", \"{{node3}}\"]\n}"
+            },
+            "url": "{{node1}}/nodes/register"
+          }
+        },
+        {
+          "name": "Register peers on node2",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nodes\": [\"{{node1}}\", \"{{node3}}\"]\n}"
+            },
+            "url": "{{node2}}/nodes/register"
+          }
+        },
+        {
+          "name": "Register peers on node3",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nodes\": [\"{{node1}}\", \"{{node2}}\"]\n}"
+            },
+            "url": "{{node3}}/nodes/register"
+          }
+        },
+        {
+          "name": "Register fake_node on node1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nodes\": [\"{{fake_node}}\"]\n}"
+            },
+            "url": "{{node1}}/nodes/register"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Wydobycie (Mine)",
+      "item": [
+        {
+          "name": "Mine on node1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-API-Key", "value": "{{api_key}}" }],
+            "url": "{{node1}}/mine"
+          }
+        },
+        {
+          "name": "Mine on node2",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-API-Key", "value": "{{api_key}}" }],
+            "url": "{{node2}}/mine"
+          }
+        },
+        {
+          "name": "Mine on node3",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-API-Key", "value": "{{api_key}}" }],
+            "url": "{{node3}}/mine"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Transakcje",
+      "item": [
+        {
+          "name": "New transaction on node1",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sender\": \"{{miner1}}\",\n  \"recipient\": \"Alice\",\n  \"amount\": 0.5\n}"
+            },
+            "url": "{{node1}}/transactions/new"
+          }
+        },
+        {
+          "name": "New transaction on node2",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sender\": \"{{miner1}}\",\n  \"recipient\": \"Bob\",\n  \"amount\": 1.0\n}"
+            },
+            "url": "{{node2}}/transactions/new"
+          }
+        },
+        {
+          "name": "New transaction on node3",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sender\": \"{{miner1}}\",\n  \"recipient\": \"Dave\",\n  \"amount\": 0.3\n}"
+            },
+            "url": "{{node3}}/transactions/new"
+          }
+        },
+        {
+          "name": "Pending transactions on node1",
+          "request": { "method": "GET", "url": "{{node1}}/transactions/pending" }
+        },
+        {
+          "name": "Pending transactions on node2",
+          "request": { "method": "GET", "url": "{{node2}}/transactions/pending" }
+        },
+        {
+          "name": "Pending transactions on node3",
+          "request": { "method": "GET", "url": "{{node3}}/transactions/pending" }
+        }
+      ]
+    },
+    {
+      "name": "4. Stan lancucha i konsensus",
+      "item": [
+        {
+          "name": "Get chain - node1",
+          "request": { "method": "GET", "url": "{{node1}}/chain" }
+        },
+        {
+          "name": "Get chain - node2",
+          "request": { "method": "GET", "url": "{{node2}}/chain" }
+        },
+        {
+          "name": "Get chain - node3",
+          "request": { "method": "GET", "url": "{{node3}}/chain" }
+        },
+        {
+          "name": "Get chain - fake_node",
+          "request": { "method": "GET", "url": "{{fake_node}}/chain" }
+        },
+        {
+          "name": "Resolve conflicts - node1",
+          "request": { "method": "POST", "url": "{{node1}}/nodes/resolve" }
+        },
+        {
+          "name": "Resolve conflicts - node2",
+          "request": { "method": "POST", "url": "{{node2}}/nodes/resolve" }
+        },
+        {
+          "name": "Resolve conflicts - node3",
+          "request": { "method": "POST", "url": "{{node3}}/nodes/resolve" }
+        }
+      ]
+    }
+  ]
+}

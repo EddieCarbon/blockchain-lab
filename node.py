@@ -31,6 +31,7 @@ def full_chain():
         {
             "chain": blockchain.chain,
             "length": len(blockchain.chain),
+            "cumulative_work": blockchain.cumulative_work(blockchain.chain),
         }
     ), 200
 
@@ -85,8 +86,45 @@ def get_block(index):
     return jsonify({"error": f"Blok o indeksie {index} nie istnieje"}), 404
 
 
+@app.post("/nodes/register")
+def register_nodes():
+    values = request.get_json(silent=True) or {}
+    nodes = values.get("nodes")
+    if not nodes or not isinstance(nodes, list):
+        return jsonify({"error": "Podaj liste wezlow w polu 'nodes'"}), 400
+    try:
+        for node in nodes:
+            blockchain.register_node(node)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(
+        {"message": "Dodano wezly", "total_nodes": sorted(blockchain.nodes)}
+    ), 201
+
+
+@app.post("/nodes/resolve")
+def consensus():
+    replaced = blockchain.resolve_conflicts()
+    message = (
+        "Lancuch zostal zastapiony" if replaced else "Lancuch lokalny jest aktualny"
+    )
+    return jsonify(
+        {
+            "message": message,
+            "chain": blockchain.chain,
+            "pending_transactions": blockchain.current_transactions,
+            "cumulative_work": blockchain.cumulative_work(blockchain.chain),
+        }
+    ), 200
+
+
 if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument("-p", "--port", default=5000, type=int)
+    parser.add_argument("-d", "--difficulty", default=4, type=int)
+    parser.add_argument("--max-reorg-depth", default=None, type=int)
     args = parser.parse_args()
+    blockchain = Blockchain(
+        difficulty=args.difficulty, max_reorg_depth=args.max_reorg_depth
+    )
     app.run(host="127.0.0.1", port=args.port, debug=False)

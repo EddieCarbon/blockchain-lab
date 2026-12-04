@@ -1,16 +1,22 @@
 import hashlib
 import json
 import math
+from collections import Counter
 from time import time
+from urllib.parse import urlparse
+
+import requests
 
 MAX_TRANSACTION_AMOUNT = 10**12
 
 
 class Blockchain:
-    def __init__(self, difficulty=4):
+    def __init__(self, difficulty=4, max_reorg_depth=None):
         self.chain = []
         self.current_transactions = []
         self.difficulty = difficulty
+        self.max_reorg_depth = max_reorg_depth
+        self.nodes = set()
         self.create_genesis_block()
 
     @staticmethod
@@ -108,28 +114,11 @@ class Blockchain:
             "timestamp": 0,
             "transactions": transactions,
             "merkle_root": self.compute_merkle_root(transactions),
+            "difficulty": 0,
             "nonce": 0,
             "previous_hash": "0" * 64,
         }
         self.chain.append(genesis)
-
-    def get_balance(self, address):
-        if not isinstance(address, str) or not address.strip():
-            raise ValueError("Adres musi być niepustym ciągiem znaków")
-
-        balance = 0
-        transactions = []
-        for block in self.chain:
-            transactions.extend(block["transactions"])
-        transactions.extend(self.current_transactions)
-
-        for transaction in transactions:
-            if transaction["recipient"] == address:
-                balance += transaction["amount"]
-            if transaction["sender"] == address:
-                balance -= transaction["amount"]
-
-        return balance
 
     @staticmethod
     def validate_transaction_payload(values):
@@ -171,6 +160,123 @@ class Blockchain:
 
         return sender.strip(), recipient.strip(), amount
 
+    def get_balance(self, address):
+        if not isinstance(address, str) or not address.strip():
+            raise ValueError("Adres musi być niepustym ciągiem znaków")
+
+        balance = 0
+        transactions = []
+        for block in self.chain:
+            transactions.extend(block["transactions"])
+        transactions.extend(self.current_transactions)
+
+        for transaction in transactions:
+            if transaction["recipient"] == address:
+                balance += transaction["amount"]
+            if transaction["sender"] == address:
+                balance -= transaction["amount"]
+
+        return balance
+
+    def register_node(self, address):
+        parsed = urlparse(address)
+        if parsed.netloc:
+            self.nodes.add(parsed.netloc)
+        elif parsed.path:
+            self.nodes.add(parsed.path)
+        else:
+            raise ValueError("Niepoprawny adres wezla")
+
+    def cumulative_work(self, chain):
+        total = 0
+        for block in chain[1:]:
+            if not isinstance(block, dict):
+                raise TypeError("Niepoprawny format bloku")
+            difficulty = block.get("difficulty", self.difficulty)
+            if (
+                not isinstance(difficulty, int)
+                or isinstance(difficulty, bool)
+                or difficulty < 0
+                or difficulty > 64
+            ):
+                raise ValueError("Niepoprawna wartość difficulty")
+            total += 16**difficulty
+        return total
+
+    def _find_fork_index(self, old_chain, new_chain):
+        fork_index = 0
+        limit = min(len(old_chain), len(new_chain))
+        while fork_index < limit and old_chain[fork_index] == new_chain[fork_index]:
+            fork_index += 1
+        return fork_index
+
+    def _restore_orphaned_transactions(self, old_chain, new_chain, fork_index):
+        old_pending = list(self.current_transactions)
+        new_tx_counts = Counter(
+            self.hash_transaction(tx)
+            for block in new_chain[fork_index:]
+            for tx in block["transactions"]
+            if tx.get("sender") != "0"
+        )
+
+        candidates = [
+            tx
+            for block in old_chain[fork_index:]
+            for tx in block["transactions"]
+            if tx.get("sender") != "0"
+        ]
+        candidates.extend(old_pending)
+
+        self.chain = new_chain
+        self.current_transactions = []
+
+        for tx in candidates:
+            if tx.get("sender") == "0":
+                continue
+            tx_hash = self.hash_transaction(tx)
+            if new_tx_counts[tx_hash] > 0:
+                new_tx_counts[tx_hash] -= 1
+                continue
+            if self.get_balance(tx["sender"]) >= tx["amount"]:
+                self.current_transactions.append(tx)
+
+    def resolve_conflicts(self):
+        new_chain = None
+        max_work = self.cumulative_work(self.chain)
+
+        for node in self.nodes:
+            try:
+                response = requests.get(f"http://{node}/chain", timeout=5)
+            except requests.RequestException:
+                continue
+            if response.status_code != 200:
+                continue
+            try:
+                chain = response.json()["chain"]
+                if not isinstance(chain, list):
+                    continue
+                chain_work = self.cumulative_work(chain)
+                valid = chain_work > max_work and self.valid_chain(chain)
+            except (ValueError, KeyError, TypeError):
+                continue
+
+            if valid:
+                fork_index = self._find_fork_index(self.chain, chain)
+                reorg_depth = len(self.chain) - fork_index
+                if (
+                    self.max_reorg_depth is not None
+                    and reorg_depth > self.max_reorg_depth
+                ):
+                    continue
+                max_work, new_chain = chain_work, chain
+
+        if new_chain:
+            old_chain = self.chain
+            fork_index = self._find_fork_index(old_chain, new_chain)
+            self._restore_orphaned_transactions(old_chain, new_chain, fork_index)
+            return True
+        return False
+
     def new_transaction(self, sender, recipient, amount):
         sender, recipient, amount = self.validate_transaction_payload(
             {"sender": sender, "recipient": recipient, "amount": amount}
@@ -190,10 +296,11 @@ class Blockchain:
         return self.last_block["index"] + 1
 
     def proof_of_work(self, block):
+        difficulty = block.get("difficulty", self.difficulty)
         block["nonce"] = 0
         computed_hash = self.hash(block)
 
-        while not computed_hash.startswith("0" * self.difficulty):
+        while not computed_hash.startswith("0" * difficulty):
             block["nonce"] += 1
             computed_hash = self.hash(block)
 
@@ -208,6 +315,7 @@ class Blockchain:
             "timestamp": time(),
             "transactions": block_transactions,
             "merkle_root": self.compute_merkle_root(block_transactions),
+            "difficulty": self.difficulty,
             "nonce": 0,
             "previous_hash": self.hash(self.last_block),
         }
@@ -218,18 +326,29 @@ class Blockchain:
         return block
 
     def valid_chain(self, chain):
-        if not chain or chain[0] != self.chain[0]:
+        if not isinstance(chain, list) or not chain or chain[0] != self.chain[0]:
             return False
 
         for i in range(1, len(chain)):
             previous, block = chain[i - 1], chain[i]
-            if block["previous_hash"] != self.hash(previous):
+            if not isinstance(block, dict):
                 return False
-            if block.get("merkle_root") != self.compute_merkle_root(
-                block["transactions"]
+            if block.get("previous_hash") != self.hash(previous):
+                return False
+            transactions = block.get("transactions")
+            if not isinstance(transactions, list):
+                return False
+            if block.get("merkle_root") != self.compute_merkle_root(transactions):
+                return False
+            block_difficulty = block.get("difficulty", self.difficulty)
+            if (
+                not isinstance(block_difficulty, int)
+                or isinstance(block_difficulty, bool)
+                or block_difficulty < self.difficulty
+                or block_difficulty > 64
             ):
                 return False
-            if not self.hash(block).startswith("0" * self.difficulty):
+            if not self.hash(block).startswith("0" * block_difficulty):
                 return False
 
         return True
